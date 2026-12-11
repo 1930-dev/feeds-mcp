@@ -1,0 +1,231 @@
+{
+  "name": "Daily email digest of LinkedIn and X posts with Feeds",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Daily email digest of LinkedIn and X posts\n\nEvery morning, this workflow emails one digest with the posts that the accounts you follow on [Feeds](https://usefeeds.com/?ref=n8n) published in the last 24 hours, grouped by account. Use it to follow competitors, customers or industry voices without one email per post. It works for X accounts, LinkedIn profiles and LinkedIn company pages.\n\n### Requirements\n- A Feeds account with at least one tracker. [Sign up](https://app.usefeeds.com/signup?ref=n8n): 1,000 free credits, no card.\n- A Feeds API key, from **API keys** in the Feeds console.\n- An SMTP credential in n8n, for example from Gmail, Outlook or your mail provider.\n\n### Setup\n1. In Feeds, create a tracker for each account to follow.\n2. In n8n, create a **Bearer Auth** credential and paste the Feeds API key as the token.\n3. Pick that credential in **List trackers** and in **Get recent posts**.\n4. In **Send digest**, pick your SMTP credential and set the sender and recipient addresses.\n5. In **Daily at 8:00**, set the hour. n8n uses the time zone of the workflow settings.\n6. Click **Execute workflow** to test it. A day without posts sends no email.",
+        "height": 700,
+        "width": 520,
+        "color": 4
+      },
+      "id": "d0000000-0000-4000-8000-000000000001",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### How it works\n- **Settings** holds the API base URL and the time window (`hours`, default 24).\n- **List trackers** reads every tracker of your Feeds account.\n- **Get recent posts** reads the 50 newest posts of each tracker. Reading posts is free; Feeds bills only the checks and new posts.\n- **Build digest** keeps posts published in the window, groups them by account, cuts each post at 400 characters, and builds one HTML and plain-text email. With no posts, it stops.\n- **Send digest** sends the email.\n\n### Limitations\n- The window uses each post's publish time. A post that Feeds finds more than 24 hours after it was published is not in any digest. Set `hours` to 26 to catch late posts, with some repeats.\n- At most 50 posts per account and window.\n- Images and videos are not included; each post links to the original.",
+        "height": 420,
+        "width": 760,
+        "color": 7
+      },
+      "id": "d0000000-0000-4000-8000-000000000002",
+      "name": "How it works",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "d0000000-0000-4000-8000-000000000003",
+      "name": "Daily at 8:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "baseUrl",
+              "value": "https://usefeeds.com",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "hours",
+              "value": 24,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d0000000-0000-4000-8000-000000000004",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        200,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.baseUrl }}/v1/trackers",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {}
+      },
+      "id": "d0000000-0000-4000-8000-000000000005",
+      "name": "List trackers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        240
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Settings').first().json.baseUrl }}/v1/trackers/{{ $json.id }}/items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "50"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d0000000-0000-4000-8000-000000000006",
+      "name": "Get recent posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        240
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build one email with the posts of the last N hours, grouped by account.\nconst { hours } = $('Settings').first().json;\nconst since = Date.now() - hours * 3600_000;\nconst toText = (html) => (html || '')\n  .replace(/<(script|style)[^>]*>[\\s\\S]*?<\\/\\1>/gi, '')\n  .replace(/<br\\s*\\/?>/gi, '\\n')\n  .replace(/<\\/p>/gi, '\\n\\n')\n  .replace(/<[^>]+>/g, '')\n  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\").replace(/&amp;/g, '&')\n  .replace(/\\s+/g, ' ')\n  .trim();\nconst escape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst MAX = 400;\n\nconst posts = $input.all()\n  .map((i) => i.json)\n  .filter((p) => p && p.url && Date.parse(p.publishedAt) >= since);\n// No email on a day without posts.\nif (posts.length === 0) return [];\n\nconst byAccount = new Map();\nfor (const p of posts) {\n  const key = p.accountId ?? p.author;\n  if (!byAccount.has(key)) byAccount.set(key, { author: p.author, posts: [] });\n  byAccount.get(key).posts.push(p);\n}\nconst groups = [...byAccount.values()].sort((a, b) => b.posts.length - a.posts.length);\n\nlet html = `<p>${posts.length} new post${posts.length === 1 ? '' : 's'} from ${groups.length} account${groups.length === 1 ? '' : 's'} in the last ${hours} hours.</p>`;\nlet text = `${posts.length} new posts from ${groups.length} accounts in the last ${hours} hours.\\n`;\nfor (const g of groups) {\n  g.posts.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));\n  html += `<h3 style=\"margin-bottom:4px\">${escape(g.author)} (${g.posts.length})</h3><ul>`;\n  text += `\\n${g.author} (${g.posts.length})\\n`;\n  for (const p of g.posts) {\n    let t = toText(p.contentHtml) || p.title || '';\n    if (t.length > MAX) t = t.slice(0, MAX) + '\u2026';\n    html += `<li style=\"margin-bottom:8px\">${escape(t)} <a href=\"${escape(p.url)}\">Open</a></li>`;\n    text += `- ${t}\\n  ${p.url}\\n`;\n  }\n  html += '</ul>';\n}\nconst day = new Date().toISOString().slice(0, 10);\nreturn [{ json: { postCount: posts.length, accountCount: groups.length, emailSubject: `Feeds digest ${day}: ${posts.length} new post${posts.length === 1 ? '' : 's'}`, emailHtml: html, emailText: text } }];"
+      },
+      "id": "d0000000-0000-4000-8000-000000000007",
+      "name": "Build digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "",
+        "toEmail": "",
+        "subject": "={{ $json.emailSubject }}",
+        "emailFormat": "both",
+        "text": "={{ $json.emailText }}",
+        "html": "={{ $json.emailHtml }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "d0000000-0000-4000-8000-000000000008",
+      "name": "Send digest",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1000,
+        240
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "webhookId": "6b0e0d6e-3f1c-4b7a-9f5e-0feed5000020"
+    }
+  ],
+  "connections": {
+    "Daily at 8:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "List trackers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List trackers": {
+      "main": [
+        [
+          {
+            "node": "Get recent posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get recent posts": {
+      "main": [
+        [
+          {
+            "node": "Build digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build digest": {
+      "main": [
+        [
+          {
+            "node": "Send digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
