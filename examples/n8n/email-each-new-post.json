@@ -94,8 +94,8 @@
     },
     {
       "parameters": {
-        "fromEmail": "feeds-alerts@example.com",
-        "toEmail": "you@example.com",
+        "fromEmail": "",
+        "toEmail": "",
         "subject": "={{ $json.emailSubject }}",
         "emailFormat": "both",
         "text": "={{ $json.emailText }}",
