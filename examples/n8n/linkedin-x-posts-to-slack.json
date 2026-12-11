@@ -1,0 +1,101 @@
+{
+  "name": "Send new LinkedIn and X posts to Slack with Feeds",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Send new LinkedIn and X posts to Slack\n\nEach time an account you follow on [Feeds](https://usefeeds.com/?ref=n8n) posts, this workflow sends the post to a Slack channel. No scraper and no LinkedIn login.\n\n### Setup\n1. Sign up at [usefeeds.com](https://app.usefeeds.com/signup?ref=n8n) (1,000 free credits, no card) and create a tracker for each X account, LinkedIn profile or company page.\n2. Activate this workflow and copy the **Production URL** of the **Feeds webhook** node.\n3. In the Feeds console, open **Webhooks**, add that URL, and copy the secret (`whsec_...`).\n4. Paste the secret in the **Verify signature** node.\n5. Pick your Slack credential and channel in **Post to Slack**.\n\nSelf-hosted n8n: set `NODE_FUNCTION_ALLOW_BUILTIN=crypto` so the Code node can check the signature.\n\nTo test, click **Send ping** on the webhook in the Feeds console. The execution log shows a successful run, and the workflow skips the ping, so nothing reaches Slack.",
+        "height": 470,
+        "width": 420
+      },
+      "id": "a1f0c6a2-1b1a-4d1e-9a10-000000000001",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -120,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "feeds-posts",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "a1f0c6a2-1b1a-4d1e-9a10-000000000002",
+      "name": "Feeds webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        360,
+        80
+      ],
+      "webhookId": "6b0e0d6e-3f1c-4b7a-9f5e-feeds0000001"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Paste the webhook secret from the Feeds console.\nconst SECRET = 'whsec_PASTE_YOUR_SECRET';\nconst MAX_AGE_SECONDS = 300;\n\nconst crypto = require('crypto');\nconst out = [];\nfor (let i = 0; i < $input.all().length; i++) {\n  const item = $input.all()[i];\n  const header = item.json.headers['feeds-signature'] || '';\n  const parts = Object.fromEntries(header.split(',').map((p) => p.split('=', 2)));\n  const t = Number(parts.t);\n  if (!Number.isFinite(t) || Math.abs(Date.now() / 1000 - t) > MAX_AGE_SECONDS) throw new Error('Old or missing Feeds signature');\n  const raw = await this.helpers.getBinaryDataBuffer(i, 'data');\n  const expected = crypto.createHmac('sha256', SECRET).update(`${t}.`).update(raw).digest();\n  const given = Buffer.from(parts.v1 || '', 'hex');\n  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) throw new Error('Bad Feeds signature');\n  const event = JSON.parse(raw.toString('utf8'));\n  // Skip pings and other event types.\n  if (event.type !== 'item.created') continue;\n  out.push({ json: { eventId: event.id, trackerId: event.data.trackerId, ...event.data.item } });\n}\nreturn out;"
+      },
+      "id": "a1f0c6a2-1b1a-4d1e-9a10-000000000003",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        580,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#social-posts"
+        },
+        "text": "=*{{ $json.author }}* posted:\n>{{ $json.title }}\n{{ $json.url }}",
+        "otherOptions": {
+          "unfurl_links": false
+        }
+      },
+      "id": "a1f0c6a2-1b1a-4d1e-9a10-000000000004",
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        800,
+        80
+      ]
+    }
+  ],
+  "connections": {
+    "Feeds webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

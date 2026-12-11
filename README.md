@@ -58,6 +58,7 @@ Or install the plugin, which adds the server and a skill that teaches the agent 
 - [Competitor monitor](examples/competitor-monitor.md)
 - [Daily digest of a LinkedIn page](examples/daily-digest.md)
 - [Launch alerts to a webhook](examples/launch-alerts.md)
+- [n8n: new LinkedIn and X posts to Slack](examples/n8n/linkedin-x-posts-to-slack.json). Import the file in n8n. It checks the webhook signature.
 
 ## Skill
 
