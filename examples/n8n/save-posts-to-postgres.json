@@ -1,0 +1,140 @@
+{
+  "name": "Save new LinkedIn and X posts to Postgres with Feeds",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Save new LinkedIn and X posts to Postgres\n\nEach time an account you follow on [Feeds](https://usefeeds.com/?ref=n8n) posts, this workflow stores the post in a Postgres table with full-text search. Use it as an archive of competitor or market posts, or as a source for dashboards and AI agents. It works for X accounts, LinkedIn profiles and LinkedIn company pages.\n\n### Requirements\n- A Feeds account. [Sign up](https://app.usefeeds.com/signup?ref=n8n): 1,000 free credits, no card.\n- A Postgres database (version 12 or later) and a Postgres credential in n8n.\n- Self-hosted n8n only: set `NODE_FUNCTION_ALLOW_BUILTIN=crypto`, so the Code node can check the signature.\n\n### Setup\n1. Run this SQL once in your database:\n```sql\nCREATE TABLE IF NOT EXISTS feeds_posts (\n  feeds_item_id BIGINT PRIMARY KEY,\n  tracker_id    BIGINT NOT NULL,\n  network       TEXT NOT NULL,\n  author        TEXT NOT NULL,\n  body          TEXT NOT NULL,\n  url           TEXT NOT NULL,\n  published_at  TIMESTAMPTZ,\n  received_at   TIMESTAMPTZ NOT NULL DEFAULT now(),\n  search        TSVECTOR GENERATED ALWAYS AS (to_tsvector('simple', author || ' ' || body)) STORED\n);\nCREATE INDEX IF NOT EXISTS feeds_posts_search ON feeds_posts USING GIN (search);\n```\n2. In Feeds, create a tracker for each account to follow.\n3. Activate this workflow and copy the **Production URL** of **Feeds webhook**.\n4. In the Feeds console, open **Webhooks**, add that URL, and copy the signing secret (`whsec_...`).\n5. Paste the secret in **Verify signature**.\n6. Pick your Postgres credential in **Save post**.\n7. Click **Send ping** on the webhook in Feeds. The execution succeeds and writes nothing: the ping only checks the setup.",
+        "height": 900,
+        "width": 560,
+        "color": 4
+      },
+      "id": "c0000000-0000-4000-8000-000000000001",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### How it works\n- **Verify signature** rejects requests without a valid Feeds signature, or older than 5 minutes.\n- **Prepare row** turns the post HTML into plain text and names the network (`x` or `linkedin`).\n- **Save post** inserts the row. Feeds can deliver the same post twice; the primary key on the Feeds item ID keeps one row per post.\n\n### Search the archive\n```sql\nSELECT author, network, published_at, url\nFROM feeds_posts\nWHERE search @@ websearch_to_tsquery('simple', 'pricing OR launch')\nORDER BY published_at DESC;\n```\n\n### Limitations\n- The webhook answers Feeds at once, so Feeds does not retry when the database is down. **Save post** tries 3 times; after that, find the post in the n8n executions.\n- Images and videos are not stored; the row keeps the link to the post.\n- Feeds bills each check and each new post. The console shows the monthly cost before you create a tracker.",
+        "height": 520,
+        "width": 700,
+        "color": 7
+      },
+      "id": "c0000000-0000-4000-8000-000000000002",
+      "name": "How it works",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -360
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "feeds-posts-postgres",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "c0000000-0000-4000-8000-000000000003",
+      "name": "Feeds webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        240
+      ],
+      "webhookId": "6b0e0d6e-3f1c-4b7a-9f5e-0feed5000010"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Paste the webhook secret from the Feeds console.\nconst SECRET = 'whsec_PASTE_YOUR_SECRET';\nconst MAX_AGE_SECONDS = 300;\n\nconst crypto = require('crypto');\nconst out = [];\nfor (let i = 0; i < $input.all().length; i++) {\n  const item = $input.all()[i];\n  const header = item.json.headers['feeds-signature'] || '';\n  const parts = Object.fromEntries(header.split(',').map((p) => p.split('=', 2)));\n  const t = Number(parts.t);\n  if (!Number.isFinite(t) || Math.abs(Date.now() / 1000 - t) > MAX_AGE_SECONDS) throw new Error('Old or missing Feeds signature');\n  const raw = await this.helpers.getBinaryDataBuffer(i, 'data');\n  const expected = crypto.createHmac('sha256', SECRET).update(`${t}.`).update(raw).digest();\n  const given = Buffer.from(parts.v1 || '', 'hex');\n  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) throw new Error('Bad Feeds signature');\n  const event = JSON.parse(raw.toString('utf8'));\n  // Skip pings and other event types.\n  if (event.type !== 'item.created') continue;\n  out.push({ json: { eventId: event.id, trackerId: event.data.trackerId, ...event.data.item } });\n}\nreturn out;"
+      },
+      "id": "c0000000-0000-4000-8000-000000000004",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn each post into a table row.\nconst toText = (html) => (html || '')\n  .replace(/<(script|style)[^>]*>[\\s\\S]*?<\\/\\1>/gi, '')\n  .replace(/<br\\s*\\/?>/gi, '\\n')\n  .replace(/<\\/p>/gi, '\\n\\n')\n  .replace(/<[^>]+>/g, '')\n  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\").replace(/&amp;/g, '&')\n  .replace(/\\n{3,}/g, '\\n\\n')\n  .trim();\n\nreturn $input.all().map(({ json: post }) => {\n  const host = ((post.url || '').match(/^https?:\\/\\/([^/?#]+)/i) || [])[1] || '';\n  const network = /linkedin\\.com$/i.test(host) ? 'linkedin' : /(^|\\.)(x|twitter)\\.com$/i.test(host) ? 'x' : 'other';\n  return {\n    json: {\n      feedsItemId: post.id,\n      trackerId: post.trackerId,\n      network,\n      author: post.author || '',\n      body: toText(post.contentHtml) || post.title || '',\n      url: post.url,\n      publishedAt: post.publishedAt || null,\n    },\n  };\n});"
+      },
+      "id": "c0000000-0000-4000-8000-000000000005",
+      "name": "Prepare row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO feeds_posts (feeds_item_id, tracker_id, network, author, body, url, published_at)\nVALUES ($1, $2, $3, $4, $5, $6, $7)\nON CONFLICT (feeds_item_id) DO NOTHING\nRETURNING feeds_item_id;",
+        "options": {
+          "queryReplacement": "={{ [$json.feedsItemId, $json.trackerId, $json.network, $json.author, $json.body, $json.url, $json.publishedAt] }}"
+        }
+      },
+      "id": "c0000000-0000-4000-8000-000000000006",
+      "name": "Save post",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        240
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Feeds webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Prepare row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare row": {
+      "main": [
+        [
+          {
+            "node": "Save post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
