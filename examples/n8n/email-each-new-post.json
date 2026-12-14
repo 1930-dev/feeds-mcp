@@ -19,7 +19,7 @@
     },
     {
       "parameters": {
-        "content": "### How it works\n- **Verify signature** rejects requests without a valid Feeds signature, or older than 5 minutes.\n- Feeds can deliver the same event twice. **Skip repeated deliveries** drops an event ID that this workflow already saw.\n- **Format message** turns the post HTML into an email with the author, the network, the text and a link. It cuts posts at 3,000 characters.\n- **Send email** sends one email per post, in HTML and plain text.\n\n### Limitations\n- The webhook answers Feeds at once, so Feeds does not retry when the email fails. **Send email** tries 3 times; after that, find the post in the n8n executions.\n- Images and videos are not attached; the email links to the post.\n- Feeds bills each check and each new post. The console shows the monthly cost before you create a tracker.",
+        "content": "### How it works\n- **Verify signature** rejects requests without a valid Feeds signature, or older than 5 minutes.\n- **Format message** turns the post HTML into an email with the author, the network, the text and a link. It cuts posts at 3,000 characters.\n- **Send email** sends one email per post, in HTML and plain text.\n\n### Limitations\n- Feeds delivers at least once, so in rare cases the same post arrives twice and you get two emails. To avoid it, store the post ID first, as in the Postgres example.\n- The webhook answers Feeds at once, so Feeds does not retry when the email fails. **Send email** tries 3 times; after that, find the post in the n8n executions.\n- Images and videos are not attached; the email links to the post.\n- Feeds bills each check and each new post. The console shows the monthly cost before you create a tracker.",
         "height": 360,
         "width": 700,
         "color": 7
@@ -61,21 +61,6 @@
       "typeVersion": 2,
       "position": [
         220,
-        240
-      ]
-    },
-    {
-      "parameters": {
-        "operation": "removeItemsSeenInPreviousExecutions",
-        "dedupeValue": "={{ $json.eventId }}",
-        "options": {}
-      },
-      "id": "b0000000-0000-4000-8000-000000000005",
-      "name": "Skip repeated deliveries",
-      "type": "n8n-nodes-base.removeDuplicates",
-      "typeVersion": 2,
-      "position": [
-        440,
         240
       ]
     },
@@ -131,17 +116,6 @@
       ]
     },
     "Verify signature": {
-      "main": [
-        [
-          {
-            "node": "Skip repeated deliveries",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Skip repeated deliveries": {
       "main": [
         [
           {

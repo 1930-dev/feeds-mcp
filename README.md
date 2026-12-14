@@ -58,7 +58,7 @@ Or install the plugin, which adds the server and a skill that teaches the agent 
 - [Competitor monitor](examples/competitor-monitor.md)
 - [Daily digest of a LinkedIn page](examples/daily-digest.md)
 - [Launch alerts to a webhook](examples/launch-alerts.md)
-- [n8n: email each new LinkedIn and X post](examples/n8n/email-each-new-post.json). Import the file in n8n. It checks the webhook signature and skips repeated deliveries.
+- [n8n: email each new LinkedIn and X post](examples/n8n/email-each-new-post.json). Import the file in n8n. It checks the webhook signature.
 - [n8n: daily email digest](examples/n8n/daily-email-digest.json) of the posts of the last 24 hours, grouped by account. It uses the API, not a webhook.
 - [n8n: save each new post to Postgres](examples/n8n/save-posts-to-postgres.json), with full-text search.
 
